@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- WHAT THIS DOES: Sets the page title and enables mobile sizing. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM Playground</title>
+  <style>
+    /* WHAT THIS DOES: Defines the shared colors and typography. */
+    :root {
+      color-scheme: dark;
+      --background: #141516;
+      --panel: #1c1e20;
+      --field: #151719;
+      --border: #36393d;
+      --text: #f4f2ef;
+      --muted: #adaeb3;
+      --accent: #f6ae73;
+      --accent-ink: #20150d;
+      --live: #9be2ad;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    /* WHAT THIS DOES: Gives form controls a consistent appearance and focus state. */
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 1.15rem; letter-spacing: -.02em; }
+    h2 { font-size: 1rem; }
+    h3, label, button, select { font-size: .875rem; }
+    small, .hint { color: var(--muted); font-size: .8125rem; }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    button, select, input:not([type="range"], [type="checkbox"]), textarea {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--field);
+      padding: .55rem .7rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button:disabled { cursor: default; opacity: .55; }
+    button:not(:disabled):hover { border-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
+    input[type="checkbox"] { margin: 0; width: 1rem; height: 1rem; flex: none; }
+    input[type="range"] { margin: 0; width: 100%; min-width: 0; }
+
+    /* WHAT THIS DOES: Places the model selector and actions in the top bar. */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .75rem 1rem;
+      padding: 1rem clamp(1rem, 2.5vw, 2rem);
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .topbar h1 { margin-right: auto; }
+    .model-picker { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+    .model-picker select {
+      min-width: 0;
+      max-width: 100%;
+      appearance: none;
+      padding-right: 1.8rem;
+      font-family: var(--mono);
+    }
+    .model-picker { position: relative; }
+    .model-picker::after {
+      content: "";
+      position: absolute;
+      right: .75rem;
+      width: .38rem;
+      height: .38rem;
+      border: solid var(--muted);
+      border-width: 0 1px 1px 0;
+      transform: translateY(-2px) rotate(45deg);
+      pointer-events: none;
+    }
+    .live-badge {
+      color: var(--live);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: .25rem .6rem;
+      font-size: .8125rem;
+      white-space: nowrap;
+    }
+
+    /* WHAT THIS DOES: Arranges the parameters, chat, and insights columns. */
+    .workspace {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 340px;
+      align-items: start;
+      gap: 1rem;
+      padding: 1rem clamp(1rem, 2.5vw, 2rem);
+    }
+    .card {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 1rem;
+    }
+    .stack { display: grid; gap: 1rem; }
+    .control { display: grid; gap: .45rem; }
+    .control > label:first-child, .control > h3 { font-weight: 650; }
+    .control + .control { border-top: 1px solid var(--border); padding-top: 1rem; }
+    .slider-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: .65rem; }
+    .slider-row input[type="number"] { width: 100%; font-family: var(--mono); }
+    .check-row { display: flex; align-items: center; gap: .55rem; }
+    .clear-key { justify-self: start; }
+
+    /* WHAT THIS DOES: Gives the prompt editor and insight rows a readable layout. */
+    .conversation { min-height: 15rem; display: grid; place-items: center; text-align: center; }
+    .composer {
+      display: grid;
+      gap: .65rem;
+      border-top: 1px solid var(--border);
+      padding-top: 1rem;
+    }
+    .composer label { font-weight: 650; }
+    .composer textarea {
+      min-height: 13rem;
+      resize: vertical;
+      font: .875rem/1.6 var(--mono);
+      padding: .8rem;
+      width: 100%;
+    }
+    .composer button { justify-self: end; background: var(--accent); color: var(--accent-ink); }
+    .metrics { display: grid; gap: .45rem; margin: 0; font-size: .875rem; }
+    .metrics div { display: flex; justify-content: space-between; gap: 1rem; }
+    .metrics dd { margin: 0; color: var(--muted); font-family: var(--mono); }
+
+    /* WHAT THIS DOES: Aligns chat turns and displays metadata and request errors. */
+    .conversation.has-messages { display: flex; flex-direction: column; gap: .8rem; text-align: left; }
+    .message {
+      max-width: 92%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--field);
+      padding: .75rem .9rem;
+    }
+    .message.user { align-self: flex-end; border-color: var(--accent); }
+    .message.assistant { align-self: flex-start; }
+    .message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message-meta { display: block; margin-top: .5rem; overflow-wrap: anywhere; }
+    .finish-badge { display: inline-block; color: var(--accent); font-size: .8125rem; margin-top: .35rem; }
+    .request-error { border-left: 2px solid var(--accent); padding: .4rem .7rem; }
+    .request-error small { display: block; overflow-wrap: anywhere; }
+    .request-error small:empty { display: none; }
+
+    /* WHAT THIS DOES: Formats streamed Markdown and the request inspector. */
+    .message-text > * + * { margin-top: .65rem; }
+    .message-text ul, .message-text ol { padding-left: 1.5rem; margin-bottom: 0; }
+    .message-text h3, .message-text h4, .message-text h5 { margin-bottom: 0; }
+    .message-text code, .request-json { font-family: var(--mono); }
+    .message-text p code, .message-text li code { background: var(--panel); padding: .1rem .25rem; }
+    .code-block { border: 1px solid var(--border); border-radius: 7px; padding: .6rem; }
+    .code-block pre, .request-json { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .code-block pre { margin-bottom: 0; }
+    .request-json { color: var(--muted); font-size: .8125rem; }
+    summary { cursor: pointer; }
+
+    /* WHAT THIS DOES: Formats thinking and sources within assistant replies. */
+    .thinking-panel, .search-status, .sources { margin-bottom: .65rem; }
+    .thinking-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .8125rem/1.5 var(--mono); }
+    .sources { display: grid; gap: .4rem; margin-top: .65rem; }
+    .sources[hidden] { display: none; }
+    .source-card { display: grid; border: 1px solid var(--border); border-radius: 7px; padding: .4rem .6rem; overflow-wrap: anywhere; }
+    .source-card, .message-text a { color: var(--accent); }
+
+    /* WHAT THIS DOES: Highlights the prompt classification and shows rule evidence. */
+    .analysis-badge, .analysis-chip {
+      display: inline-block;
+      justify-self: start;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: .2rem .55rem;
+      font-size: .8125rem;
+    }
+    .analysis-badge { color: var(--accent); font-weight: 700; }
+    .analysis-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .analysis-rules {
+      list-style: none;
+      margin: .35rem 0 0;
+      padding: 0;
+      font-size: .8125rem;
+    }
+    .analysis-rules li { padding: .25rem 0; }
+    .analysis-rules .missed { color: var(--muted); }
+    .analysis-rules .matched { color: var(--accent); }
+    .analysis-rules small {
+      display: block;
+      margin-left: 1.2rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* WHAT THIS DOES: Styles the code dialog, copy actions, and low token balance. */
+    .code-dialog {
+      width: min(48rem, calc(100% - 2rem));
+      max-height: calc(100% - 2rem);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel);
+      color: var(--text);
+      padding: 1rem;
+    }
+    .code-dialog::backdrop { background: rgb(0 0 0 / 70%); }
+    .dialog-heading, .snippet-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .snippet pre {
+      margin: .45rem 0 0;
+      padding: .7rem;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--field);
+      font: .8125rem/1.5 var(--mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .reply-copy { display: block; margin-top: .55rem; }
+    .metrics .low-balance { color: var(--accent); font-weight: 700; }
+
+    /* WHAT THIS DOES: Stacks the workspace on narrower screens. */
+    @media (width < 1100px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .conversation { min-height: 8rem; }
+    }
+    @media (width < 480px) {
+      .topbar h1 { flex-basis: 100%; }
+      .model-picker { flex-basis: 100%; }
+      .model-picker select { flex: 1; }
+      .message { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <!-- WHAT THIS DOES: Shows the playground name, model, and code action. -->
+  <header class="topbar">
+    <h1>LLM Playground</h1>
+    <label class="model-picker" for="model">
+      Model
+      <select id="model" aria-describedby="model-status">
+        <option>openai/gpt-oss-120b</option>
+        <option selected>openai/gpt-oss-20b</option>
+        <option>openai/gpt-oss-safeguard-20b</option>
+        <option>qwen/qwen3.8-27b</option>
+      </select>
+    </label>
+    <button type="button" id="view-code" aria-haspopup="dialog">View code</button>
+    <span class="live-badge" id="api-status"><strong>LIVE</strong> real API calls</span>
+  </header>
+
+  <main class="workspace">
+    <!-- WHAT THIS DOES: Collects the key and generation settings. -->
+    <aside class="card stack" aria-labelledby="parameters-title">
+      <h2 id="parameters-title">Parameters</h2>
+      <div class="control">
+        <label for="api-key">Groq API key</label>
+        <input id="api-key" type="password" placeholder="gsk_..." autocomplete="off" spellcheck="false">
+        <label class="check-row"><input id="remember-key" type="checkbox"> Remember key in this tab</label>
+        <button type="button" id="clear-key" class="clear-key">Clear key</button>
+        <small id="model-status" role="status">Fallback model list</small>
+        <small id="key-status" role="status"></small>
+      </div>
+
+      <div class="control">
+        <label for="temperature">Temperature</label>
+        <div class="slider-row">
+          <input id="temperature" type="range" min="0" max="2" step="0.05" value="0.7">
+          <input id="temperature-number" aria-label="Temperature value" type="number" min="0" max="2" step="0.05" value="0.7">
+        </div>
+      </div>
+
+      <div class="control">
+        <label for="max-tokens">Max tokens</label>
+        <div class="slider-row">
+          <input id="max-tokens" aria-describedby="token-note" type="range" min="50" max="1000" step="50" value="300">
+          <input id="max-tokens-number" aria-label="Max tokens value" aria-describedby="token-note" type="number" min="50" max="1000" step="50" value="300">
+        </div>
+        <small id="token-note">On reasoning models, this budget includes thinking tokens.</small>
+      </div>
+
+      <div class="control">
+        <label for="stop-sequences">Stop sequences</label>
+        <input id="stop-sequences" type="text" aria-describedby="stop-note">
+        <small id="stop-note">Separate up to four sequences with commas.</small>
+      </div>
+
+      <div class="control">
+        <label class="check-row"><input id="web-search" type="checkbox" aria-describedby="search-capability search-note"> Web search</label>
+        <small id="search-capability"></small>
+        <small id="search-note">Search can add tool charges and increase token usage.</small>
+        <label class="check-row"><input id="reasoning" type="checkbox" aria-describedby="reasoning-capability reasoning-note"> Reasoning</label>
+        <small id="reasoning-capability"></small>
+        <small id="reasoning-note">Thinking uses completion tokens and can increase response time.</small>
+      </div>
+
+      <button type="button" id="reset">Reset conversation</button>
+    </aside>
+
+    <!-- WHAT THIS DOES: Provides a conversation area and an editable two-example prompt. -->
+    <section class="card stack" aria-labelledby="chat-title">
+      <h2 id="chat-title">Chat</h2>
+      <div id="conversation" class="conversation" aria-live="polite">
+        <p class="hint">Enter a Groq API key and submit a prompt to start.</p>
+      </div>
+      <div class="request-error" id="request-error" role="alert" hidden>
+        <p id="error-summary"></p>
+        <small id="error-detail"></small>
+      </div>
+      <!-- WHAT THIS DOES: Shows the exact JSON sent in the most recent request. -->
+      <details id="request-panel" hidden>
+        <summary>Request sent</summary>
+        <pre class="request-json" id="request-json"></pre>
+      </details>
+      <form class="composer" id="composer">
+        <label for="prompt">Prompt</label>
+        <textarea id="prompt" spellcheck="false">Classify each review as positive, negative, or neutral.
+
+Input: The battery lasted all day.
+Output: positive
+
+Input: The screen cracked after one drop.
+Output: negative
+
+Input: The package arrived on Tuesday.
+Output:</textarea>
+        <small class="hint">Ctrl+Enter or ⌘+Enter to submit. Escape to stop.</small>
+        <button type="submit" id="submit">Submit</button>
+      </form>
+    </section>
+
+    <!-- WHAT THIS DOES: Reserves the analysis and API measurement panels. -->
+    <aside class="stack" aria-label="Insights">
+      <section class="card control" aria-labelledby="analysis-title">
+        <h2 id="analysis-title">Prompt analysis</h2>
+        <output class="analysis-badge" id="shot-badge" for="prompt" aria-live="polite"></output>
+        <div class="analysis-chips" id="analysis-chips"></div>
+        <details open>
+          <summary>Why</summary>
+          <ul class="analysis-rules" id="analysis-rules"></ul>
+        </details>
+      </section>
+      <section class="card control" aria-labelledby="speed-title">
+        <h2 id="speed-title">Speed</h2>
+        <dl class="metrics">
+          <div><dt>Time to first token</dt><dd id="first-token-time">—</dd></div>
+          <div><dt>Total time</dt><dd id="total-time">—</dd></div>
+          <div><dt>Tokens per second</dt><dd id="tokens-per-second">—</dd></div>
+        </dl>
+      </section>
+      <section class="card control" aria-labelledby="usage-title">
+        <h2 id="usage-title">Token usage</h2>
+        <dl class="metrics">
+          <div><dt>Input</dt><dd id="input-tokens">—</dd></div>
+          <div><dt>Reasoning</dt><dd id="reasoning-tokens">—</dd></div>
+          <div><dt>Output</dt><dd id="output-tokens">—</dd></div>
+          <div><dt>Total</dt><dd id="total-tokens">—</dd></div>
+          <div><dt>Tokens left this minute</dt><dd id="tokens-left">—</dd></div>
+        </dl>
+      </section>
+    </aside>
+  </main>
+
+  <!-- WHAT THIS DOES: Shows copyable curl and Python examples for the current request. -->
+  <dialog id="code-dialog" class="code-dialog" aria-labelledby="code-title">
+    <div class="stack">
+      <div class="dialog-heading">
+        <h2 id="code-title">View code</h2>
+        <form method="dialog"><button type="submit">Close</button></form>
+      </div>
+      <section class="snippet" aria-labelledby="curl-title">
+        <div class="snippet-heading">
+          <h3 id="curl-title">curl</h3>
+          <button type="button" id="copy-curl">Copy curl</button>
+        </div>
+        <pre id="curl-code"></pre>
+      </section>
+      <section class="snippet" aria-labelledby="python-title">
+        <div class="snippet-heading">
+          <h3 id="python-title">Python · OpenAI client</h3>
+          <button type="button" id="copy-python">Copy Python</button>
+        </div>
+        <pre id="python-code"></pre>
+      </section>
+    </div>
+  </dialog>
+
+  <script>
+    // WHAT THIS DOES: Finds the controls we need to read or update.
+    const apiKey = document.getElementById("api-key");
+    const rememberKey = document.getElementById("remember-key");
+    const keyStatus = document.getElementById("key-status");
+    const prompt = document.getElementById("prompt");
+    const conversation = document.getElementById("conversation");
+    const emptyConversation = conversation.firstElementChild.cloneNode(true);
+    const keyStorageName = "llm-playground-api-key";
+
+    // WHAT THIS DOES: Keeps each slider and its number input in sync.
+    function connectSlider(sliderId, numberId) {
+      const slider = document.getElementById(sliderId);
+      const number = document.getElementById(numberId);
+      slider.addEventListener("input", () => {
+        number.value = slider.value;
+      });
+      number.addEventListener("input", () => {
+        if (number.value !== "" && number.validity.valid) {
+          slider.value = number.value;
+        }
+      });
+      number.addEventListener("change", () => {
+        // The range input clamps out-of-range values and rounds them to its step.
+        if (number.value !== "") {
+          slider.value = number.value;
+        }
+        number.value = slider.value;
+      });
+    }
+
+    connectSlider("temperature", "temperature-number");
+    connectSlider("max-tokens", "max-tokens-number");
+
+    // WHAT THIS DOES: Saves the key in session storage only when the box is checked.
+    function updateStoredKey() {
+      keyStatus.textContent = "";
+      try {
+        if (rememberKey.checked && apiKey.value.trim()) {
+          sessionStorage.setItem(keyStorageName, apiKey.value.trim());
+        } else {
+          sessionStorage.removeItem(keyStorageName);
+        }
+      } catch {
+        rememberKey.checked = false;
+        keyStatus.textContent = "Tab storage is unavailable. The key can still be entered here.";
+      }
+    }
+
+    // WHAT THIS DOES: Restores a remembered key after reload and lets the user discard it.
+    try {
+      const storedKey = sessionStorage.getItem(keyStorageName);
+      if (storedKey) {
+        apiKey.value = storedKey;
+        rememberKey.checked = true;
+      }
+    } catch {
+      keyStatus.textContent = "Tab storage is unavailable.";
+    }
+    apiKey.addEventListener("input", updateStoredKey);
+    rememberKey.addEventListener("change", updateStoredKey);
+    document.getElementById("clear-key").addEventListener("click", () => {
+      apiKey.value = "";
+      rememberKey.checked = false;
+      updateStoredKey();
+      apiKey.focus();
+    });
+
+    // WHAT THIS DOES: Restores the empty chat and the starter prompt.
+    document.getElementById("reset").addEventListener("click", () => {
+      messages.length = 0;
+      conversation.classList.remove("has-messages");
+      conversation.replaceChildren(emptyConversation.cloneNode(true));
+      showRequestError();
+      showUsage();
+      showRateLimit();
+      showSpeed();
+      requestPanel.hidden = true;
+      requestPanel.open = false;
+      requestJson.textContent = "";
+      prompt.value = prompt.defaultValue;
+      renderPromptAnalysis();
+      prompt.focus();
+    });
+
+    // WHAT THIS DOES: Finds answered examples that use two recurring field labels.
+    function findLabeledPairs(text, inputLabel, outputLabel) {
+      const pairs = [];
+      const lines = text.split(/\r?\n/);
+      for (let index = 0; index + 1 < lines.length; index += 1) {
+        if (!lines[index].trim()) continue;
+        const input = lines[index].match(/^\s*([\w][\w -]*):\s*(\S.*)$/);
+        if (!input) continue;
+        let next = index + 1;
+        while (next < lines.length && !lines[next].trim()) next += 1;
+        const output = lines[next]?.match(/^\s*([\w][\w -]*):\s*(\S.*)$/);
+        if (!output) continue;
+        const first = input[1].trim().toLowerCase();
+        const second = output[1].trim().toLowerCase();
+        if (first !== second && (!inputLabel || (first === inputLabel && second === outputLabel))) {
+          pairs.push({ first, second, text: [lines[index].trim(), lines[next].trim()].join("\n") });
+        }
+      }
+      return pairs;
+    }
+
+    // WHAT THIS DOES: Counts examples independently for each recognizable prompt pattern.
+    function analyzePrompt(text) {
+      const inputOutput = findLabeledPairs(text, "input", "output");
+      const questionAnswer = findLabeledPairs(text, "q", "a");
+      const groups = new Map();
+      for (const pair of findLabeledPairs(text)) {
+        if (["input", "output", "q", "a"].includes(pair.first)
+          || ["input", "output", "q", "a"].includes(pair.second)
+          || /^(example|instruction|task|prompt)\s*\d*$/i.test(pair.first)) continue;
+        const key = pair.first + ":" + pair.second;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(pair);
+      }
+      const repeatedLabels = [...groups.values()].reduce(
+        (largest, group) => group.length >= 2 && group.length > largest.length ? group : largest, []
+      );
+
+      const lines = text.split(/\r?\n/).map(line => line.trim());
+      const arrowPairs = lines.filter(line => /^(?:(?!->|=>|→).)+?\s*(?:->|=>|→)\s*[^\s?].*$/.test(line));
+      const quotedValue = String.raw`(?:"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’)`;
+      const quotedPair = new RegExp(`^${quotedValue}\\s*(?:,|:|=|->|=>|→|\\s)\\s*${quotedValue}$`);
+      const quotedPairs = lines.filter(line => quotedPair.test(line));
+
+      const blocks = text.split(/^\s*(?:#{3,}|-{3,})\s*$/m);
+      const answeredBlocks = blocks.length > 1 ? blocks.map(block => block.trim()).filter(block => {
+        if (findLabeledPairs(block, "input", "output").length || findLabeledPairs(block, "q", "a").length) return true;
+        const blockLines = block.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        if (blockLines.some(line => arrowPairs.includes(line) || quotedPairs.includes(line))) return true;
+        if (blockLines.length < 2) return false;
+        const [question, answer] = blockLines.slice(-2);
+        return /\?$/.test(question) && !/\?$|:\s*$/.test(answer);
+      }) : [];
+
+      const shotRules = [
+        { label: "Input / Output", matches: inputOutput.map(pair => pair.text) },
+        { label: "Q / A", matches: questionAnswer.map(pair => pair.text) },
+        { label: "Other repeated labels", matches: repeatedLabels.map(pair => pair.text) },
+        { label: "Arrow pairs", matches: arrowPairs },
+        { label: "Quoted pairs", matches: quotedPairs },
+        { label: "Answered blocks separated by ### or ---", matches: answeredBlocks }
+      ];
+      const instructionPatterns = [
+        ["Chain-of-Thought", /\b(?:think|reason|work)(?:\s+(?:it|this|the problem)\s+through)?\s+step[- ]by[- ]step\b|\b(?:show|explain)\s+your\s+(?:work|reasoning)\b|\bchain[- ]of[- ]thought\b/gi],
+        ["Role prompting", /\b(?:you are|act as|take on the role of|pretend (?:to be|you are))\s+(?:an?\s+|the\s+)?[^\r\n.!?,]+/gi],
+        ["Negative constraint", /\b(?:do not|don['’]t|never|avoid|omit|without)\s+[^\r\n.!?,]+/gi],
+        ["Format constraint", /\b(?:json|csv|xml|yaml|markdown table|bullet(?:ed)? list|one sentence|single word|exactly \d+ (?:words|sentences|lines)|(?:output|respond|return|reply)\s+(?:only|in)\s+[^\r\n.!?]+)\b/gi]
+      ];
+      const techniqueRules = instructionPatterns.map(([label, pattern]) => ({
+        label,
+        matches: [...text.matchAll(pattern)].map(match => match[0])
+      }));
+      const count = Math.max(...shotRules.map(rule => rule.matches.length));
+      return { count, shotRules, techniqueRules };
+    }
+
+    // WHAT THIS DOES: Displays the strongest example count and the evidence for every rule.
+    const shotBadge = document.getElementById("shot-badge");
+    const analysisChips = document.getElementById("analysis-chips");
+    const analysisRules = document.getElementById("analysis-rules");
+    let analysisTimer;
+
+    function renderPromptAnalysis() {
+      clearTimeout(analysisTimer);
+      const { count, shotRules, techniqueRules } = analyzePrompt(prompt.value);
+      const badge = count === 0 ? "ZERO-SHOT" : count === 1 ? "ONE-SHOT" : `FEW-SHOT (${count})`;
+      if (shotBadge.textContent !== badge) shotBadge.textContent = badge;
+      analysisChips.replaceChildren();
+      analysisRules.replaceChildren();
+
+      for (const rule of techniqueRules) {
+        if (!rule.matches.length) continue;
+        const chip = document.createElement("span");
+        chip.className = "analysis-chip";
+        chip.textContent = rule.label;
+        analysisChips.append(chip);
+      }
+
+      for (const rule of [...shotRules, ...techniqueRules]) {
+        const row = document.createElement("li");
+        const icon = document.createElement("span");
+        icon.className = rule.matches.length ? "matched" : "missed";
+        icon.textContent = rule.matches.length ? "✓ " : "✕ ";
+        icon.setAttribute("aria-label", rule.matches.length ? "Matched" : "No match");
+        row.append(icon, rule.label);
+        for (const match of rule.matches) {
+          const evidence = document.createElement("small");
+          evidence.textContent = match;
+          row.append(evidence);
+        }
+        analysisRules.append(row);
+      }
+    }
+
+    // WHAT THIS DOES: Waits for 300 ms of inactivity before analyzing edits.
+    prompt.addEventListener("input", () => {
+      clearTimeout(analysisTimer);
+      analysisTimer = setTimeout(renderPromptAnalysis, 300);
+    });
+    renderPromptAnalysis();
+
+    // WHAT THIS DOES: Keeps successful conversation turns and finds the request controls.
+    const chatEndpoint = "https://api.groq.com/openai/v1/chat/completions";
+    const messages = [];
+    const composer = document.getElementById("composer");
+    const submitButton = document.getElementById("submit");
+    const resetButton = document.getElementById("reset");
+    const requestError = document.getElementById("request-error");
+    const requestPanel = document.getElementById("request-panel");
+    const requestJson = document.getElementById("request-json");
+    let requestController = null;
+
+    // WHAT THIS DOES: Records documented chat model capabilities.
+    const modelSelect = document.getElementById("model");
+    const modelStatus = document.getElementById("model-status");
+    const reasoningToggle = document.getElementById("reasoning");
+    const searchToggle = document.getElementById("web-search");
+    const stopInput = document.getElementById("stop-sequences");
+    const capabilities = {
+      "llama-3.1-8b-instant": { reasoning: "none", webSearch: false, stop: true },
+      "llama-3.3-70b-versatile": { reasoning: "none", webSearch: false, stop: true },
+      "meta-models/muse-spark-open": { reasoning: "always", format: "parsed", webSearch: false, stop: true },
+      "minimaxai/minimax-m2.7": { reasoning: "always", format: "parsed", webSearch: false, stop: true },
+      "openai/gpt-oss-120b": { reasoning: "always", format: "include", webSearch: true, stop: true },
+      "openai/gpt-oss-20b": { reasoning: "always", format: "include", webSearch: true, stop: true },
+      "openai/gpt-oss-safeguard-20b": { reasoning: "always", format: "include", webSearch: true, stop: true },
+      "qwen/qwen3.8-27b": { reasoning: "optional", webSearch: false, stop: true }
+    };
+    const unknownCapabilities = { reasoning: "none", webSearch: false, stop: false };
+
+    function selectedCapabilities() {
+      return Object.hasOwn(capabilities, modelSelect.value)
+        ? capabilities[modelSelect.value] : unknownCapabilities;
+    }
+
+    // WHAT THIS DOES: Disables unsupported controls and explains always-on reasoning.
+    function updateCapabilities() {
+      const model = selectedCapabilities();
+      reasoningToggle.disabled = model.reasoning === "none";
+      searchToggle.disabled = !model.webSearch;
+      stopInput.disabled = !model.stop;
+      if (reasoningToggle.disabled) reasoningToggle.checked = false;
+      if (searchToggle.disabled) searchToggle.checked = false;
+      document.getElementById("reasoning-capability").textContent =
+        model.reasoning === "always" ? "This model always thinks. Toggle to show its thinking."
+          : model.reasoning === "none" ? "Reasoning controls are unavailable for this model." : "";
+      document.getElementById("search-capability").textContent =
+        model.webSearch ? "" : "Web search is unavailable for this model.";
+      document.getElementById("stop-note").textContent =
+        model.stop ? "Separate up to four sequences with commas." : "Stop sequence support is unverified for this model.";
+    }
+
+    // WHAT THIS DOES: Loads sorted chat models and keeps a fallback for failed lookups.
+    const fallbackModels = Array.from(modelSelect.options, option => option.value);
+    let modelsController;
+    let modelsTimer;
+
+    function showModels(ids, status) {
+      const selected = modelSelect.value;
+      const options = ids.map(id => {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = id;
+        return option;
+      });
+      modelSelect.replaceChildren(...options);
+      if (ids.includes(selected)) modelSelect.value = selected;
+      modelStatus.textContent = status;
+      updateCapabilities();
+    }
+
+    async function loadModels(key) {
+      const controller = new AbortController();
+      modelsController = controller;
+      try {
+        const response = await fetch("https://api.groq.com/openai/v1/models", {
+          headers: { Authorization: "Bearer " + key },
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error("Model lookup failed");
+        const result = await response.json();
+        const ids = [...new Set(result.data
+          .filter(model => model.active !== false && typeof model.id === "string")
+          .map(model => model.id)
+          .filter(id => !/^(whisper-|canopylabs\/orpheus-|meta-llama\/llama-prompt-guard-)/.test(id)))].sort();
+        if (!ids.length) throw new Error("No chat models returned");
+        if (!controller.signal.aborted) showModels(ids, `${ids.length} models loaded`);
+      } catch {
+        if (!controller.signal.aborted) showModels(fallbackModels, "Fallback model list · Groq model lookup failed");
+      }
+    }
+
+    function scheduleModelLookup() {
+      clearTimeout(modelsTimer);
+      modelsController?.abort();
+      const key = apiKey.value.trim();
+      if (!key) {
+        showModels(fallbackModels, "Fallback model list");
+        return;
+      }
+      modelStatus.textContent = "Loading models from Groq…";
+      modelsTimer = setTimeout(() => loadModels(key), 350);
+    }
+
+    modelSelect.addEventListener("change", updateCapabilities);
+    apiKey.addEventListener("input", scheduleModelLookup);
+    document.getElementById("clear-key").addEventListener("click", scheduleModelLookup);
+    updateCapabilities();
+    if (apiKey.value.trim()) scheduleModelLookup();
+
+    // WHAT THIS DOES: Builds the JSON body while keeping the key in the Authorization header.
+    function buildRequest(text) {
+      const body = {
+        model: modelSelect.value,
+        messages: [...messages, { role: "user", content: text }],
+        temperature: Number(document.getElementById("temperature").value),
+        max_completion_tokens: Number(document.getElementById("max-tokens").value),
+        stream: true
+      };
+      const stop = document.getElementById("stop-sequences").value
+        .split(",").map(sequence => sequence.trim()).filter(Boolean);
+      const capability = selectedCapabilities();
+      if (stop.length && capability.stop) body.stop = stop.slice(0, 4);
+      if (capability.reasoning === "optional") {
+        body.reasoning_effort = reasoningToggle.checked ? "low" : "none";
+        if (reasoningToggle.checked) body.reasoning_format = "parsed";
+      } else if (capability.format === "include") {
+        body.include_reasoning = reasoningToggle.checked;
+      } else if (capability.format === "parsed") {
+        body.reasoning_format = reasoningToggle.checked ? "parsed" : "hidden";
+      }
+      if (capability.webSearch && searchToggle.checked) {
+        body.tools = [{ type: "browser_search" }];
+        body.tool_choice = "required";
+      }
+      return body;
+    }
+
+    // WHAT THIS DOES: Turns API status codes and messages into practical feedback.
+    function explainApiError(status, code, detail) {
+      if (status === 401) return "Groq rejected the API key. Check the key and try again.";
+      if (status === 429) return "Groq’s rate limit was reached. Wait a moment and try again.";
+      if (/model_not_found|model_decommissioned/i.test(code)
+        || /model.+(?:decommissioned|does not exist|no longer|not found|do not have access)/i.test(detail)) {
+        return "This model is unavailable. Select another model and try again.";
+      }
+      if (/context_length_exceeded/i.test(code)
+        || /context length|context window|too many tokens|conversation too long/i.test(detail)) {
+        return "The conversation is too long for this model. Shorten the prompt or reset the conversation.";
+      }
+      return "Groq could not complete this request. Check the parameters and try again.";
+    }
+
+    function showRequestError(summary = "", detail = "") {
+      document.getElementById("error-summary").textContent = summary;
+      document.getElementById("error-detail").textContent = detail;
+      requestError.hidden = !summary;
+    }
+
+    // WHAT THIS DOES: Reads token counts from Groq and separates visible output from thinking when possible.
+    function showUsage(usage = {}) {
+      const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+      const output = usage.completion_tokens;
+      const values = {
+        "input-tokens": usage.prompt_tokens,
+        "reasoning-tokens": reasoning,
+        "output-tokens": output == null ? null : output - (reasoning ?? 0),
+        "total-tokens": usage.total_tokens
+      };
+      for (const [id, value] of Object.entries(values)) {
+        document.getElementById(id).textContent = value ?? "—";
+      }
+    }
+
+    // WHAT THIS DOES: Displays the rate-limit header if the browser can read it.
+    function showRateLimit(headers) {
+      const label = document.getElementById("tokens-left");
+      const header = headers?.get("x-ratelimit-remaining-tokens");
+      const balance = header && /^\d+$/.test(header.trim()) ? Number(header) : null;
+      label.textContent = balance ?? "—";
+      label.classList.toggle("low-balance", balance != null && balance < 1000);
+      label.title = headers && balance == null ? "Groq did not expose this header to the browser." : "";
+    }
+
+    // WHAT THIS DOES: Creates safe text-only messages and labels why Groq stopped generating.
+    function addMessage(role, text) {
+      if (!conversation.classList.contains("has-messages")) {
+        conversation.replaceChildren();
+        conversation.classList.add("has-messages");
+      }
+      const message = document.createElement("article");
+      message.className = "message " + role;
+      const content = document.createElement("div");
+      content.className = "message-text";
+      content.textContent = text;
+      message.append(content);
+      conversation.append(message);
+      return message;
+    }
+
+    // WHAT THIS DOES: Adds the settings to the reply and labels the finish reason.
+    function addReply(body) {
+      const reply = addMessage("assistant", "Waiting for Groq…");
+      const meta = document.createElement("small");
+      meta.className = "message-meta";
+      meta.textContent = `${body.model} · Temperature ${body.temperature} · Max tokens ${body.max_completion_tokens}`;
+      reply.append(meta);
+      return reply;
+    }
+
+    function addFinishBadge(reply, reason, answer, body, usage) {
+      if (reason) {
+        const badge = document.createElement("span");
+        badge.className = "finish-badge";
+        if (reason === "length") {
+          badge.textContent = `hit max tokens (${body.max_completion_tokens})`;
+          const reasoning = usage?.completion_tokens_details?.reasoning_tokens;
+          if (!answer.trim() && reasoning >= body.max_completion_tokens) {
+            badge.textContent += " · All tokens were spent thinking";
+          }
+        } else {
+          badge.textContent = reason === "stop" ? "end of sequence" : reason;
+        }
+        reply.append(badge);
+      }
+    }
+
+    // WHAT THIS DOES: Renders inline Markdown using text nodes so HTML stays plain text.
+    function appendInline(parent, text, citations) {
+      const inlinePattern = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[(\d+)\]|〖(\d+)(?:†[^〗]*)?〗/g;
+      let cursor = 0;
+      for (const match of text.matchAll(inlinePattern)) {
+        parent.append(text.slice(cursor, match.index));
+        const citationNumber = Number(match[3] ?? match[4]);
+        if (citationNumber) {
+          const source = citations?.get(citationNumber);
+          parent.append(source ? makeSourceLink(source.url, `[${citationNumber}]`) : match[0]);
+        } else {
+          const node = document.createElement(match[1] ? "code" : "strong");
+          node.textContent = match[1] ?? match[2];
+          parent.append(node);
+        }
+        cursor = match.index + match[0].length;
+      }
+      parent.append(text.slice(cursor));
+    }
+
+    // WHAT THIS DOES: Copies code as plain text and reports clipboard failures.
+    async function copyText(button, text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Copy failed";
+      }
+    }
+
+    // WHAT THIS DOES: Builds Markdown blocks without inserting any model output as HTML.
+    function renderMarkdown(container, text, citations) {
+      const lines = text.split(/\r?\n/);
+      const content = document.createDocumentFragment();
+      let paragraph = null;
+      let list = null;
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
+        const item = line.match(/^\s*(?:([-+*])|\d+\.)\s+(.+)$/);
+        if (/^\s*```/.test(line)) {
+          paragraph = null;
+          list = null;
+          const codeLines = [];
+          index += 1;
+          while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
+            codeLines.push(lines[index]);
+            index += 1;
+          }
+          const codeText = codeLines.join("\n");
+          const block = document.createElement("div");
+          block.className = "code-block";
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.textContent = "Copy code";
+          copy.addEventListener("click", () => copyText(copy, codeText));
+          const pre = document.createElement("pre");
+          const code = document.createElement("code");
+          code.textContent = codeText;
+          pre.append(code);
+          block.append(copy, pre);
+          content.append(block);
+        } else if (heading) {
+          paragraph = null;
+          list = null;
+          const title = document.createElement("h" + Math.min(6, heading[1].length + 2));
+          appendInline(title, heading[2], citations);
+          content.append(title);
+        } else if (item) {
+          paragraph = null;
+          const tag = item[1] ? "ul" : "ol";
+          if (list?.localName !== tag) {
+            list = document.createElement(tag);
+            content.append(list);
+          }
+          const li = document.createElement("li");
+          appendInline(li, item[2], citations);
+          list.append(li);
+        } else if (line.trim()) {
+          list = null;
+          if (!paragraph) {
+            paragraph = document.createElement("p");
+            content.append(paragraph);
+          } else {
+            paragraph.append("\n");
+          }
+          appendInline(paragraph, line, citations);
+        } else {
+          paragraph = null;
+          list = null;
+        }
+      }
+      container.replaceChildren(content);
+    }
+
+    // WHAT THIS DOES: Creates hidden thinking and source panels for one assistant reply.
+    function buildReplyInsights(reply, searching) {
+      const content = reply.firstElementChild;
+      const thinking = document.createElement("details");
+      thinking.className = "thinking-panel";
+      thinking.hidden = true;
+      thinking.open = true;
+      const thinkingLabel = document.createElement("summary");
+      thinkingLabel.textContent = "Thinking...";
+      const thinkingText = document.createElement("pre");
+      thinking.append(thinkingLabel, thinkingText);
+      const searchStatus = document.createElement("p");
+      searchStatus.className = "hint search-status";
+      searchStatus.textContent = "Searching the web...";
+      searchStatus.hidden = !searching;
+      const sources = document.createElement("div");
+      sources.className = "sources";
+      sources.hidden = true;
+      reply.prepend(searchStatus, thinking);
+      reply.append(sources);
+      return { content, thinking, thinkingLabel, thinkingText, searchStatus, sources, citations: new Map() };
+    }
+
+    // WHAT THIS DOES: Accepts web URLs from citation annotations and search result events.
+    function collectSources(citations, delta) {
+      const items = [];
+      for (const annotation of delta?.annotations ?? []) {
+        if (annotation.url_citation) items.push(annotation.url_citation);
+      }
+      for (const tool of delta?.executed_tools ?? []) {
+        items.push(...(tool.search_results?.results ?? []), ...(tool.browser_results ?? []));
+      }
+      let changed = false;
+      for (const item of items) {
+        let url;
+        try {
+          url = new URL(item.url);
+        } catch {
+          continue;
+        }
+        if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+        const duplicate = [...citations.values()].some(source => source.url === url.href);
+        if (duplicate) continue;
+        citations.set(citations.size + 1, { url: url.href, title: item.title || url.hostname });
+        changed = true;
+      }
+      return changed;
+    }
+
+    // WHAT THIS DOES: Links reply citations and source cards to the URLs provided by Groq.
+    function makeSourceLink(url, label) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = label;
+      return link;
+    }
+
+    function renderSources(insight) {
+      insight.sources.replaceChildren();
+      for (const [number, source] of insight.citations) {
+        const card = makeSourceLink(source.url, `[${number}] ${source.title}`);
+        card.className = "source-card";
+        const host = document.createElement("small");
+        host.textContent = new URL(source.url).hostname;
+        card.append(host);
+        insight.sources.append(card);
+      }
+      insight.sources.hidden = !insight.citations.size;
+    }
+
+    // WHAT THIS DOES: Reads complete SSE data lines and keeps bytes and lines split across reads.
+    async function readStream(body, onChunk) {
+      const reader = body.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          pending += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
+          let newline = pending.indexOf("\n");
+          while (newline !== -1) {
+            const line = pending.slice(0, newline).trimEnd();
+            pending = pending.slice(newline + 1);
+            if (line.startsWith("data:")) {
+              const data = line.slice(5).trimStart();
+              if (data === "[DONE]") {
+                await reader.cancel();
+                return;
+              }
+              if (data) onChunk(JSON.parse(data));
+            }
+            newline = pending.indexOf("\n");
+          }
+          if (done) throw new Error("The stream ended before Groq sent its final marker.");
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+
+    // WHAT THIS DOES: Displays browser timings and computes throughput using Groq's completion count.
+    function showSpeed(start, firstToken, end, completionTokens) {
+      const seconds = milliseconds => (milliseconds / 1000).toFixed(2) + " s";
+      document.getElementById("first-token-time").textContent =
+        firstToken == null ? "—" : seconds(firstToken - start);
+      document.getElementById("total-time").textContent =
+        end == null ? "—" : seconds(end - start);
+      const generationTime = end - firstToken;
+      document.getElementById("tokens-per-second").textContent =
+        firstToken != null && generationTime > 0 && completionTokens != null
+          ? (completionTokens * 1000 / generationTime).toFixed(1) : "—";
+    }
+
+    // WHAT THIS DOES: Makes an authenticated request, updates the reply, and keeps text on Stop.
+    composer.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (requestController) {
+        requestController.abort();
+        return;
+      }
+      showRequestError();
+      const key = apiKey.value.trim();
+      const text = prompt.value.trim();
+      if (!key || !text) {
+        showRequestError(key ? "Enter a prompt before submitting." : "Enter your Groq API key before submitting.");
+        (key ? prompt : apiKey).focus();
+        return;
+      }
+
+      const body = buildRequest(text);
+      const sentJson = JSON.stringify(body, null, 2);
+      requestJson.textContent = sentJson;
+      requestPanel.hidden = false;
+      const controller = new AbortController();
+      requestController = controller;
+      submitButton.textContent = "Stop";
+      resetButton.disabled = true;
+      showUsage();
+      showRateLimit();
+      showSpeed();
+
+      const start = performance.now();
+      let firstToken;
+      let response;
+      let reply;
+      let answer = "";
+      let insight;
+      const showThinking = body.include_reasoning === true || body.reasoning_format === "parsed";
+      const searching = Boolean(body.tools);
+      let finishReason;
+      let usage;
+      let completed = false;
+      try {
+        response = await fetch(chatEndpoint, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+          body: sentJson,
+          signal: controller.signal
+        });
+        showRateLimit(response.headers);
+        if (!response.ok) {
+          const raw = await response.text();
+          let error;
+          try {
+            error = JSON.parse(raw).error;
+          } catch {
+            // Some HTTP errors return plain text.
+          }
+          const detail = error?.message || raw || response.statusText;
+          showRequestError(explainApiError(response.status, error?.code || "", detail), detail);
+          return;
+        }
+        if (!response.body) throw new Error("Groq returned an empty response body.");
+
+        addMessage("user", text);
+        reply = addReply(body);
+        insight = buildReplyInsights(reply, searching);
+        await readStream(response.body, chunk => {
+          const streamError = chunk.error?.message || chunk.x_groq?.error;
+          if (streamError) throw new Error(streamError);
+          const choice = chunk.choices?.[0];
+          const delta = choice?.delta;
+          const nextText = delta?.content || delta?.refusal;
+          if (nextText || delta?.reasoning) {
+            firstToken ??= performance.now();
+            showSpeed(start, firstToken);
+          }
+          if (showThinking && delta?.reasoning) {
+            insight.thinking.hidden = false;
+            insight.thinkingText.append(delta.reasoning);
+          }
+          if (nextText && !answer) {
+            insight.thinking.open = false;
+            insight.thinkingLabel.textContent = "Thinking";
+            insight.searchStatus.hidden = true;
+          }
+          const newSources = searching && collectSources(insight.citations, delta);
+          if (newSources) renderSources(insight);
+          if (nextText || (newSources && answer)) {
+            answer += nextText || "";
+            renderMarkdown(insight.content, answer, insight.citations);
+          }
+          finishReason = choice?.finish_reason ?? finishReason;
+          usage = chunk.x_groq?.usage ?? chunk.usage ?? usage;
+        });
+        completed = true;
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          showRequestError(response ? "The response from Groq was interrupted. Try again."
+            : "Could not reach Groq. Check your connection and try again.", error.message);
+        }
+      } finally {
+        const stopped = controller.signal.aborted;
+        if (reply) {
+          insight.searchStatus.hidden = true;
+          insight.thinkingLabel.textContent = "Thinking";
+          if (!answer) insight.content.textContent = stopped ? "Stopped before any answer arrived." : "No answer text was returned.";
+          addFinishBadge(reply, stopped ? "stopped" : finishReason, answer, body, usage);
+          if (answer) {
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.className = "reply-copy";
+            copy.textContent = "Copy reply";
+            copy.addEventListener("click", () => copyText(copy, answer));
+            reply.append(copy);
+          }
+          if (completed || answer) {
+            messages.push({ role: "user", content: text }, { role: "assistant", content: answer });
+            if (prompt.value.trim() === text) {
+              prompt.value = "";
+              renderPromptAnalysis();
+            }
+          }
+          showUsage(usage);
+        }
+        showSpeed(start, firstToken, performance.now(), usage?.completion_tokens);
+        requestController = null;
+        submitButton.textContent = "Submit";
+        resetButton.disabled = false;
+      }
+    });
+
+    // WHAT THIS DOES: Submits or stops the stream using keyboard shortcuts.
+    document.addEventListener("keydown", event => {
+      if (event.isComposing) return;
+      if (event.key === "Escape" && requestController) {
+        event.preventDefault();
+        requestController.abort();
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !codeDialog.open) {
+        event.preventDefault();
+        if (!requestController && !event.repeat) composer.requestSubmit();
+      }
+    });
+
+    // WHAT THIS DOES: Quotes the JSON body as one argument for a POSIX shell.
+    function quoteForShell(text) {
+      return "'" + text.replaceAll("'", "'\\''") + "'";
+    }
+
+    // WHAT THIS DOES: Builds curl and Python examples with an environment variable for the key.
+    function makeExamples(body) {
+      const json = JSON.stringify(body, null, 2);
+      const curl = [
+        `curl -N "${chatEndpoint}"`,
+        '  -H "Authorization: Bearer $GROQ_API_KEY"',
+        '  -H "Content-Type: application/json"',
+        "  --data-binary " + quoteForShell(json)
+      ].join(" \\\n");
+
+      const python = [
+        "import json",
+        "import os",
+        "from openai import OpenAI",
+        "",
+        "client = OpenAI(",
+        '    base_url="https://api.groq.com/openai/v1",',
+        '    api_key=os.environ["GROQ_API_KEY"],',
+        ")",
+        "",
+        "body = json.loads(",
+        ...json.split("\n").map(line => "    " + JSON.stringify(line + "\n")),
+        ")",
+        "",
+        "stream = client.chat.completions.create(",
+        '    model=body.pop("model"),',
+        '    messages=body.pop("messages"),',
+        '    stream=body.pop("stream"),',
+        "    extra_body=body,",
+        ")",
+        "for chunk in stream:",
+        "    if chunk.choices:",
+        '        print(chunk.choices[0].delta.content or "", end="", flush=True)',
+        "print()"
+      ].join("\n");
+      return { curl, python };
+    }
+
+    // WHAT THIS DOES: Shows the current parameters and prompt in a keyboard-accessible dialog.
+    const codeDialog = document.getElementById("code-dialog");
+    const curlCode = document.getElementById("curl-code");
+    const pythonCode = document.getElementById("python-code");
+    const copyCurl = document.getElementById("copy-curl");
+    const copyPython = document.getElementById("copy-python");
+    document.getElementById("view-code").addEventListener("click", () => {
+      const examples = makeExamples(buildRequest(prompt.value.trim()));
+      curlCode.textContent = examples.curl;
+      pythonCode.textContent = examples.python;
+      copyCurl.textContent = "Copy curl";
+      copyPython.textContent = "Copy Python";
+      codeDialog.showModal();
+    });
+    copyCurl.addEventListener("click", () => copyText(copyCurl, curlCode.textContent));
+    copyPython.addEventListener("click", () => copyText(copyPython, pythonCode.textContent));
+  </script>
+</body>
+</html>
